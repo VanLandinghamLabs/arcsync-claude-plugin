@@ -13,8 +13,7 @@ function pubsubBusId(topicAttr, nodeIds, pubsubTopics) {
 function deriveFromPubsubSubscription(sub, { nodeIds, pubsubTopics, neighbors }) {
 	const filter = sub.attributes.filter;
 	if (typeof filter !== "string" || !filter.trim()) return [];
-	const topicAttr = sub.attributes.topic;
-	const busId = pubsubBusId(topicAttr, nodeIds, pubsubTopics);
+	const busId = pubsubBusId(sub.attributes.topic, nodeIds, pubsubTopics);
 	const base = subscriptionBase(sub.id, busId, "gcp", neighbors);
 	const ast = parseCelFilter(filter);
 	return eventsFromFilter(filter, ast ? deriveEventNames(ast) : null, base, sub.name);
@@ -31,8 +30,7 @@ function deriveFromEventarcTrigger(trigger, { nodeIds, pubsubTopics, neighbors }
 	}
 	if (types.length === 0) return [];
 	const transport = firstBlock(trigger.attributes.transport);
-	const topicAttr = (transport ? firstBlock(transport.pubsub) : null)?.topic;
-	const busId = pubsubBusId(topicAttr, nodeIds, pubsubTopics);
+	const busId = pubsubBusId((transport ? firstBlock(transport.pubsub) : null)?.topic, nodeIds, pubsubTopics);
 	const base = subscriptionBase(trigger.id, busId, "gcp", neighbors);
 	return types.map((t) => ({
 		...base,

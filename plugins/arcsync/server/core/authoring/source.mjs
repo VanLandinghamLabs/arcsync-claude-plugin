@@ -1,5 +1,7 @@
 // ../core/dist/authoring/source.js
 var MAX_SOURCE_CHARS = 2e5;
+/** The name a diagnostic carries for a block. */
+var blockName = (block) => block.id ?? `block-${block.index + 1}`;
 var FENCE_OPEN = /^\s*```+\s*([A-Za-z0-9_-]*)/;
 var FENCE_CLOSE = /^\s*```+\s*$/;
 var FLOW_START = /^(?:flowchart|graph)\b/;
@@ -34,7 +36,10 @@ var describeBlock = (index, lines, openLine, diags) => {
 	const kind = FLOW_START.test(text) ? "flow" : STATE_START.test(text) ? "state" : ER_START.test(text) ? "er" : "unknown";
 	if (kind === "unknown") diags.add({
 		level: "error",
-		block: id ?? `block-${index + 1}`,
+		block: blockName({
+			id,
+			index
+		}),
 		line: head?.line ?? openLine,
 		column: head ? head.text.length - head.text.trimStart().length + 1 : 1,
 		message: "a block must start with flowchart, graph, stateDiagram-v2 or erDiagram"
@@ -126,4 +131,4 @@ var splitSource = (source, diags) => {
 	}
 	return raw.map((b, i) => describeBlock(i, b.lines, b.openLine, diags));
 };
-export { MAX_SOURCE_CHARS, normaliseSource, splitSource };
+export { MAX_SOURCE_CHARS, blockName, normaliseSource, splitSource };

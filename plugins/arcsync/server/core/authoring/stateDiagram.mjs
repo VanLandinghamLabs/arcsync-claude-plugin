@@ -1,3 +1,5 @@
+import { ID_CHAR, parseError, stripMarkdown } from "./flowchart.mjs";
+import { blockName } from "./source.mjs";
 // ../core/dist/authoring/stateDiagram.js
 var MAX_AUTHORED_STATES = 2e3;
 var MAX_AUTHORED_TRANSITIONS = 2e4;
@@ -19,7 +21,6 @@ var END_NOTE = /end +note *$/y;
 var NOTE_SIDE = /(?:left|right) +of(?=\s)/y;
 var AS = /as(?=\s)/y;
 var ACCESSIBILITY = /(accTitle|accDescr) *([:{])/y;
-var ID_CHAR = /[\p{L}\p{N}_]/u;
 var newRegion = () => ({
 	states: /* @__PURE__ */ new Map(),
 	transitions: []
@@ -33,10 +34,8 @@ var stripComment = (text) => {
 	}
 	return text;
 };
-var stripMarkdown = (label) => label.length >= 2 && label.startsWith("`") && label.endsWith("`") ? label.slice(1, -1) : label;
-var parseError = (message, offset) => Object.assign(new Error(message), { offset });
 var parseStateDiagram = (block, diags, budget = stateBudget()) => {
-	const blockName = block.id ?? `block-${block.index + 1}`;
+	const blockId = blockName(block);
 	const root = newRegion();
 	const all = /* @__PURE__ */ new Map();
 	const stack = [];
@@ -45,7 +44,7 @@ var parseStateDiagram = (block, diags, budget = stateBudget()) => {
 	let note;
 	const report = (level, message, line, column) => diags.add({
 		level,
-		block: blockName,
+		block: blockId,
 		line,
 		column,
 		message

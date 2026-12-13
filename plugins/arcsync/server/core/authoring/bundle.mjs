@@ -4,7 +4,7 @@ import { createDiagnostics } from "./diagnostics.mjs";
 import { parseErDiagram } from "./erDiagram.mjs";
 import { edgeBudget, parseFlowchart } from "./flowchart.mjs";
 import { resolveIcon, suggestIcon } from "./icons.mjs";
-import { splitSource } from "./source.mjs";
+import { blockName, splitSource } from "./source.mjs";
 import { parseStateDiagram, stateBudget } from "./stateDiagram.mjs";
 import { stateAstToAsl } from "./stateToAsl.mjs";
 // ../core/dist/authoring/bundle.js
@@ -44,7 +44,6 @@ var providerOf = (icon) => {
 	const colon = icon.indexOf(":");
 	return colon > 0 ? icon.slice(0, colon) : "custom";
 };
-var blockName = (block) => block.id ?? `block-${block.index + 1}`;
 var parseArcsync = (source) => {
 	const diags = createDiagnostics();
 	const report = (level, block, line, message, suggestion) => diags.add({

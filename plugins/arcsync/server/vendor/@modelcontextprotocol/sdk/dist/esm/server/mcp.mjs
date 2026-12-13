@@ -27,7 +27,7 @@ function toolInputElementCount(value, max) {
 	return count;
 }
 function resolveMaxToolInputElements(value) {
-	if (value === void 0 || value === Infinity) return void 0;
+	if (value === void 0 || value === 1e400) return void 0;
 	if (typeof value !== "number" || Number.isNaN(value) || value < 1) throw new RangeError(`maxToolInputElements must be a number of at least 1, or Infinity, got ${String(value)}`);
 	return value;
 }

@@ -1,4 +1,5 @@
 import { createEdgeIdMinter } from "./edgeIds.mjs";
+import { pushTo } from "./multimap.mjs";
 import { EdgeType, ResourceType } from "./types.mjs";
 // ../core/dist/graph/groupByStack.js
 /**
@@ -85,14 +86,7 @@ function groupByStack(graph) {
 	for (const edge of graph.edges) if (edge.type === EdgeType.CONTAINS) alreadyContained.add(edge.target);
 	const stackOf = stackMembership(graph);
 	const stacks = /* @__PURE__ */ new Map();
-	for (const [nodeId, stackName] of stackOf) {
-		let stack = stacks.get(stackName);
-		if (!stack) {
-			stack = [];
-			stacks.set(stackName, stack);
-		}
-		stack.push(nodeId);
-	}
+	for (const [nodeId, stackName] of stackOf) pushTo(stacks, stackName, nodeId);
 	if (stacks.size <= 1) return graph;
 	const nestedChildren = nestedStackChildren(graph, stackOf, new Set(stacks.keys()));
 	const childEngine = /* @__PURE__ */ new Map();

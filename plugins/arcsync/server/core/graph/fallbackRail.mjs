@@ -125,6 +125,22 @@ function fallbackRailFor(folded, label, policy, name) {
 		policy
 	};
 }
+/**
+* The nodes a fold leaves behind: the folded ones dropped, and each survivor's
+* new rails APPENDED to whatever it already carries, never replacing it.
+* `filterGraphForDisplay` stamps a LOGS rail upstream of the folds (see
+* `collectLogGroupRails`), and overwriting would silently drop it on any node
+* that also gains a rail here.
+*/
+function nodesAfterFold(nodes, foldedIds, railsByParent) {
+	return nodes.filter((n) => !foldedIds.has(n.id)).map((n) => {
+		const rails = railsByParent.get(n.id);
+		return rails ? {
+			...n,
+			fallbackRails: [...n.fallbackRails ?? [], ...rails]
+		} : n;
+	});
+}
 /** The logical id a reference names: `{ Ref: X }`, `{ "Fn::GetAtt": [X, ...] }`,
 * `${aws_sqs_queue.x.arn}`, or a literal id. */
 function referenceToken(value) {
@@ -142,4 +158,4 @@ function referenceToken(value) {
 function namesNode(token, node) {
 	return node.id === token || node.id.endsWith(`/${token}`) || node.id.endsWith(`.${token}`) || node.name === token;
 }
-export { FALLBACK_KEYS, FALLBACK_LOG_KEYS, fallbackRailFor, isFallbackProperty, namesNode, normalizeKey, railLabelFor, readAttribute, readAttributeEntry, readString, referenceToken };
+export { FALLBACK_KEYS, FALLBACK_LOG_KEYS, fallbackRailFor, isFallbackProperty, namesNode, nodesAfterFold, normalizeKey, railLabelFor, readAttribute, readAttributeEntry, readString, referenceToken };

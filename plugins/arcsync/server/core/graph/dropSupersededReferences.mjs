@@ -1,4 +1,5 @@
 import { isFallbackProperty } from "./fallbackRail.mjs";
+import { addTo } from "./multimap.mjs";
 import { EdgeType } from "./types.mjs";
 // ../core/dist/graph/dropSupersededReferences.js
 /** An unlabelled REFERENCE whose `viaProperty`, if any, names no relation of
@@ -20,9 +21,7 @@ function dropSupersededReferences(graph) {
 	const accessTargets = /* @__PURE__ */ new Map();
 	for (const edge of graph.edges) {
 		if (edge.type !== EdgeType.IAM) continue;
-		const targets = accessTargets.get(edge.source) ?? /* @__PURE__ */ new Set();
-		targets.add(edge.target);
-		accessTargets.set(edge.source, targets);
+		addTo(accessTargets, edge.source, edge.target);
 	}
 	if (accessTargets.size === 0) return graph;
 	const edges = graph.edges.filter((edge) => !(isBareReference(edge) && accessTargets.get(edge.source)?.has(edge.target)));

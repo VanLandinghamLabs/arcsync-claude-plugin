@@ -1,4 +1,5 @@
-import { fallbackRailFor, namesNode, railLabelFor, readAttribute, readAttributeEntry, referenceToken } from "./fallbackRail.mjs";
+import { fallbackRailFor, namesNode, nodesAfterFold, railLabelFor, readAttribute, readAttributeEntry, referenceToken } from "./fallbackRail.mjs";
+import { pushTo } from "./multimap.mjs";
 import { EdgeType, ResourceType, hasGraphArrays } from "./types.mjs";
 // ../core/dist/graph/foldInvokeConfigs.js
 /**
@@ -101,9 +102,7 @@ function foldInvokeConfigs(graph) {
 				...viaProperty ? { viaProperty } : {}
 			});
 		}
-		const rails = railsByOwner.get(owner.id) ?? [];
-		rails.push(invokeConfigRail(node, failures, successes));
-		railsByOwner.set(owner.id, rails);
+		pushTo(railsByOwner, owner.id, invokeConfigRail(node, failures, successes));
 	}
 	if (folded.size === 0) return graph;
 	const surviving = graph.edges.filter((e) => !folded.has(e.source) && !folded.has(e.target));
@@ -118,13 +117,7 @@ function foldInvokeConfigs(graph) {
 	}
 	return {
 		...graph,
-		nodes: graph.nodes.filter((n) => !folded.has(n.id)).map((n) => {
-			const rails = railsByOwner.get(n.id);
-			return rails ? {
-				...n,
-				fallbackRails: [...n.fallbackRails ?? [], ...rails]
-			} : n;
-		}),
+		nodes: nodesAfterFold(graph.nodes, folded, railsByOwner),
 		edges: [...surviving, ...minted]
 	};
 }

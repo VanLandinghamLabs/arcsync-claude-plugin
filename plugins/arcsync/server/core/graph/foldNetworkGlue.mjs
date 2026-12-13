@@ -1,5 +1,6 @@
 import { FOLD_VERBS } from "./edgeSemantics.mjs";
 import { fallbackRailFor, namesNode, railLabelFor, readAttribute, readAttributeEntry, readString, referenceToken } from "./fallbackRail.mjs";
+import { pushTo } from "./multimap.mjs";
 import { lookupByType } from "./typeLookup.mjs";
 import { EdgeType, ResourceType } from "./types.mjs";
 // ../core/dist/graph/foldNetworkGlue.js
@@ -165,13 +166,6 @@ function isParentOf(kind, node) {
 	const type = PARENT_TYPE_BY_KIND[kind];
 	return type === ResourceType.EC2_NETWORK_ACL ? isNetworkAcl(node) : node.type === type;
 }
-/** Whether an edge participates in the "would folding strand anything?" test.
-* Containment is excluded for `foldFallbackNodes`' reason: a join's CONTAINS
-* edge from its stack goes with it, and counting it would block every fold in a
-* multi-stack graph. */
-function isStructural(edge) {
-	return edge.type !== EdgeType.CONTAINS;
-}
 /** First attribute value under any of `wanted`, with the key AS THE PARSER
 * SPELLED IT — a rail line reads `DestinationCidrBlock 0.0.0.0/0` on a
 * CloudFormation graph and `destination_cidr_block 0.0.0.0/0` on a Terraform
@@ -199,6 +193,20 @@ function railValue(value, fallbackName) {
 		return parts.length > 0 ? parts.join(", ") : fallbackName;
 	}
 	return fallbackName;
+}
+/** An attribute under any of `keys` with its value rendered for a rail line,
+* or `undefined` when it is absent or renders to nothing. */
+function shownAttribute(attributes, keys, fallbackName) {
+	const found = attributeUnder(attributes, keys);
+	const shown = found ? railValue(found.value, fallbackName) : void 0;
+	return found && shown ? {
+		key: found.key,
+		shown
+	} : void 0;
+}
+/** `5432`, or `8000-8080` when the range spans more than one port. */
+function portRange(from, to) {
+	return !to || to === from ? from : `${from}-${to}`;
 }
 /** Key for one ORDERED endpoint pair.
 *
@@ -249,24 +257,14 @@ function foldNetworkGlue(graph, options) {
 		const target = nodeById.get(edge.target);
 		if (!source || !target) continue;
 		if (isNetworkAcl(source) && target.type === ResourceType.EC2_SUBNET && isSubnetListEdge(source, target)) naclSubnetEdgeIds.add(edge.id);
-		const from = neighbours.get(edge.source);
-		if (from) from.push({
+		pushTo(neighbours, edge.source, {
 			edge,
 			node: target
 		});
-		else neighbours.set(edge.source, [{
-			edge,
-			node: target
-		}]);
-		const to = neighbours.get(edge.target);
-		if (to) to.push({
+		pushTo(neighbours, edge.target, {
 			edge,
 			node: source
 		});
-		else neighbours.set(edge.target, [{
-			edge,
-			node: source
-		}]);
 	}
 	const folds = [];
 	const foldedIds = /* @__PURE__ */ new Set();
@@ -277,7 +275,7 @@ function foldNetworkGlue(graph, options) {
 		const kind = glueKindOf(node);
 		if (!kind) continue;
 		if (containerIds.has(node.id)) continue;
-		const structural = (neighbours.get(node.id) ?? []).filter((n) => isStructural(n.edge));
+		const structural = neighbours.get(node.id) ?? [];
 		const parent = kind === "securityGroupRule" ? securityGroupRuleOwner(node, structural) : structural.find((n) => isParentOf(kind, n.node))?.node;
 		if (!parent) continue;
 		if (parent.routeTable) continue;
@@ -327,11 +325,7 @@ function foldNetworkGlue(graph, options) {
 	]) {
 		const ofKind = folds.filter((fold) => fold.kind === kind && fold.rail);
 		if (kind === "networkAclEntry") ofKind.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-		for (const fold of ofKind) {
-			const rails = railsByParent.get(fold.parent.id);
-			if (rails) rails.push(fold.rail);
-			else railsByParent.set(fold.parent.id, [fold.rail]);
-		}
+		for (const fold of ofKind) pushTo(railsByParent, fold.parent.id, fold.rail);
 	}
 	const survivingEdges = graph.edges.filter((e) => !foldedIds.has(e.source) && !foldedIds.has(e.target)).map((e) => naclSubnetEdgeIds.has(e.id) ? {
 		...e,
@@ -483,11 +477,8 @@ function resolveFold(glue, kind, parent, other) {
 function routeRail(glue, destination, cidr, target) {
 	const policy = [];
 	if (destination && cidr) policy.push(`${destination.key} ${cidr}`);
-	const targetAttribute = attributeUnder(glue.attributes, ROUTE_TARGET_KEYS);
-	if (targetAttribute) {
-		const value = railValue(targetAttribute.value, target?.name);
-		if (value) policy.push(`${targetAttribute.key} ${value}`);
-	}
+	const targetAttribute = shownAttribute(glue.attributes, ROUTE_TARGET_KEYS, target?.name);
+	if (targetAttribute) policy.push(`${targetAttribute.key} ${targetAttribute.shown}`);
 	const name = [cidr, target?.name].filter(Boolean).join(" → ");
 	return fallbackRailFor(glue, railLabelFor("route"), policy, name || glue.name);
 }
@@ -495,10 +486,8 @@ function routeRail(glue, destination, cidr, target) {
 function profileRail(glue, role) {
 	const policy = [];
 	for (const key of PROFILE_POLICY_KEYS) {
-		const found = attributeUnder(glue.attributes, [key]);
-		if (!found) continue;
-		const value = railValue(found.value, role?.name);
-		if (value) policy.push(`${found.key} ${value}`);
+		const found = shownAttribute(glue.attributes, [key], role?.name);
+		if (found) policy.push(`${found.key} ${found.shown}`);
 	}
 	return fallbackRailFor(glue, railLabelFor("instanceprofile"), policy);
 }
@@ -545,25 +534,23 @@ function trafficOf(rule) {
 	const from = railValue(attributeUnder(rule.attributes, ["fromport"])?.value);
 	const to = railValue(attributeUnder(rule.attributes, ["toport"])?.value);
 	const allTraffic = protocol === "-1" || protocol?.toLowerCase() === "all";
-	const ports = allTraffic || !from ? void 0 : !to || to === from ? from : `${from}-${to}`;
+	const ports = allTraffic || !from ? void 0 : portRange(from, to);
 	return [allTraffic ? "all" : protocol?.toLowerCase(), ports].filter(Boolean).join(" ");
 }
 function securityGroupRuleFold(glue, parent, other) {
 	if (other && other.type !== ResourceType.EC2_SECURITY_GROUP) return void 0;
 	const egress = isEgressRule(glue);
 	const traffic = trafficOf(glue);
-	const cidr = attributeUnder(glue.attributes, SG_CIDR_KEYS);
-	const cidrValue = cidr ? railValue(cidr.value) : void 0;
+	const cidr = shownAttribute(glue.attributes, SG_CIDR_KEYS);
 	const peerToken = referenceToken(attributeUnder(glue.attributes, SG_PEER_KEYS)?.value);
 	const self = !other && peerToken !== void 0 && namesNode(peerToken, parent);
-	const peer = other?.name ?? (self ? parent.name : cidrValue);
+	const peer = other?.name ?? (self ? parent.name : cidr?.shown);
 	const name = [traffic, peer ? `${egress ? "→" : "←"} ${peer}` : void 0].filter(Boolean).join(" ");
 	const policy = [];
-	const description = attributeUnder(glue.attributes, ["description"]);
-	const descriptionValue = description ? railValue(description.value) : void 0;
-	if (description && descriptionValue) policy.push(`${description.key} ${descriptionValue}`);
+	const description = shownAttribute(glue.attributes, ["description"]);
+	if (description) policy.push(`${description.key} ${description.shown}`);
 	if (traffic) policy.push(traffic);
-	if (cidr && cidrValue) policy.push(`${cidr.key} ${cidrValue}`);
+	if (cidr) policy.push(`${cidr.key} ${cidr.shown}`);
 	const rail = fallbackRailFor(glue, railLabelFor(egress ? "egress" : "ingress"), policy, name || void 0);
 	if (!other) return {
 		glue,
@@ -599,14 +586,12 @@ var TARGET_GROUP_TYPES = /* @__PURE__ */ new Set([
 * alarm, a rule) keeps its card: this pass has no verb for those. */
 function listenerFold(glue, parent, other) {
 	if (other && !TARGET_GROUP_TYPES.has(other.resourceType ?? "")) return void 0;
-	const protocol = attributeUnder(glue.attributes, ["protocol"]);
-	const port = attributeUnder(glue.attributes, ["port"]);
-	const protocolValue = protocol ? railValue(protocol.value) : void 0;
-	const portValue = port ? railValue(port.value) : void 0;
+	const protocol = shownAttribute(glue.attributes, ["protocol"]);
+	const port = shownAttribute(glue.attributes, ["port"]);
 	const policy = [];
-	if (protocol && protocolValue) policy.push(`${protocol.key} ${protocolValue}`);
-	if (port && portValue) policy.push(`${port.key} ${portValue}`);
-	const detail = [protocolValue, portValue].filter(Boolean).join(" ");
+	if (protocol) policy.push(`${protocol.key} ${protocol.shown}`);
+	if (port) policy.push(`${port.key} ${port.shown}`);
+	const detail = [protocol?.shown, port?.shown].filter(Boolean).join(" ");
 	const rail = fallbackRailFor(glue, railLabelFor("listener"), policy, detail || void 0);
 	if (!other) return {
 		glue,
@@ -676,23 +661,15 @@ var NACL_PROTOCOLS = {
 * and an inline `ingress`/`egress` block alike.
 */
 function naclEntryRail(entry, attributes, egress, peerName) {
-	const value = (keys, fallbackName) => {
-		const found = attributeUnder(attributes, keys);
-		const shown = found ? railValue(found.value, fallbackName) : void 0;
-		return found && shown ? {
-			key: found.key,
-			shown
-		} : void 0;
-	};
-	const number = value(["rulenumber", "ruleno"]);
-	const action = value(["ruleaction", "action"]);
-	const cidr = value(NACL_CIDR_KEYS, peerName);
-	const raw = value(["protocol"])?.shown.toLowerCase();
+	const number = shownAttribute(attributes, ["rulenumber", "ruleno"]);
+	const action = shownAttribute(attributes, ["ruleaction", "action"]);
+	const cidr = shownAttribute(attributes, NACL_CIDR_KEYS, peerName);
+	const raw = shownAttribute(attributes, ["protocol"])?.shown.toLowerCase();
 	const protocol = raw ? lookupByType(NACL_PROTOCOLS, raw) ?? raw : void 0;
 	const range = readAttribute(attributes, "portrange");
 	const from = railValue(readAttribute(range ?? attributes, range ? "from" : "fromport"));
 	const to = railValue(readAttribute(range ?? attributes, range ? "to" : "toport"));
-	const traffic = [protocol, (protocol === "tcp" || protocol === "udp") && from ? !to || to === from ? from : `${from}-${to}` : void 0].filter(Boolean).join(" ");
+	const traffic = [protocol, (protocol === "tcp" || protocol === "udp") && from ? portRange(from, to) : void 0].filter(Boolean).join(" ");
 	const name = [
 		number && `#${number.shown}`,
 		action?.shown,

@@ -1,5 +1,13 @@
+import { addTo } from "../multimap.mjs";
 import { EdgeType } from "../types.mjs";
 // ../core/dist/graph/eventFlows/context.js
+/**
+* What every deriver is handed and what every deriver returns.
+*
+* `extractEventFlows` builds one `DeriveContext` per graph and dispatches on
+* resource type into the per-provider deriver modules beside this one; those
+* modules share nothing with each other except this file and `./refs.js`.
+*/
 var NEIGHBOR_EDGE_TYPES = /* @__PURE__ */ new Set([
 	EdgeType.REFERENCE,
 	EdgeType.IAM,
@@ -8,18 +16,10 @@ var NEIGHBOR_EDGE_TYPES = /* @__PURE__ */ new Set([
 /** Undirected adjacency over REFERENCE/IAM/DEPENDENCY edges (CONTAINS, EVENT_FLOW excluded). */
 function buildNeighborIndex(edges) {
 	const index = /* @__PURE__ */ new Map();
-	const add = (a, b) => {
-		let set = index.get(a);
-		if (!set) {
-			set = /* @__PURE__ */ new Set();
-			index.set(a, set);
-		}
-		set.add(b);
-	};
 	for (const e of edges) {
 		if (!NEIGHBOR_EDGE_TYPES.has(e.type)) continue;
-		add(e.source, e.target);
-		add(e.target, e.source);
+		addTo(index, e.source, e.target);
+		addTo(index, e.target, e.source);
 	}
 	return index;
 }

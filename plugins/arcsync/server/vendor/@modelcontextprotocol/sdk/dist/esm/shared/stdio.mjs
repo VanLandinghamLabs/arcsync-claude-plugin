@@ -1,12 +1,12 @@
 import { JSONRPCMessageSchema } from "../types.mjs";
 // ../../node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_supports-color@7.2.0_zod@4.6.7/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
-var STDIO_DEFAULT_MAX_BUFFER_SIZE = 10485760;
+var STDIO_DEFAULT_MAX_BUFFER_SIZE = 0xa00000;
 /**
 * Buffers a continuous stdio stream into discrete JSON-RPC messages.
 */
 var ReadBuffer = class {
 	constructor(options) {
-		this._maxBufferSize = options?.maxBufferSize ?? 10485760;
+		this._maxBufferSize = options?.maxBufferSize ?? 0xa00000;
 	}
 	append(chunk) {
 		if ((this._buffer?.length ?? 0) + chunk.length > this._maxBufferSize) {

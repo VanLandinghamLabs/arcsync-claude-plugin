@@ -3,6 +3,7 @@ import { deriveFromEventGridSubscription, deriveFromServiceBusRule } from "./eve
 import { buildNeighborIndex, soleNeighborOfType } from "./eventFlows/context.mjs";
 import { deriveFromEventarcTrigger, deriveFromPubsubSubscription } from "./eventFlows/gcp.mjs";
 import { resolveTfRef, scopedIdMatch, stringValues } from "./eventFlows/refs.mjs";
+import { addTo, pushTo } from "./multimap.mjs";
 import { EdgeType, ResourceType, hasGraphArrays } from "./types.mjs";
 // ../core/dist/graph/eventFlows.js
 var SCHEMA_RESOURCE_TYPES = /* @__PURE__ */ new Set(["AWS::EventSchemas::Schema", "aws_schemas_schema"]);
@@ -133,9 +134,7 @@ function consumerCandidatesFor(targets, consumeFacts, neighbors) {
 		counted.add(id);
 		for (const f of facts) {
 			const key = consumeKey(f);
-			const owners = ownersByKey.get(key);
-			if (owners) owners.add(id);
-			else ownersByKey.set(key, /* @__PURE__ */ new Set([id]));
+			addTo(ownersByKey, key, id);
 		}
 		out.push(...facts);
 		return true;
@@ -250,6 +249,27 @@ function resolveBusRef(busRef, ownerId, nodeIds, nodesById) {
 		count++;
 	}
 	return count === 1 ? match : null;
+}
+function newEventEntry(id, name, provider, attributes, busId, unconsumed) {
+	return {
+		node: {
+			id,
+			type: ResourceType.EVENT_TYPE,
+			provider,
+			name,
+			resourceType: "arcsync:event",
+			attributes: {
+				...attributes,
+				derivedFrom: []
+			}
+		},
+		targets: /* @__PURE__ */ new Set(),
+		busId,
+		derivedFrom: [],
+		producerIds: /* @__PURE__ */ new Set(),
+		emitterIds: /* @__PURE__ */ new Set(),
+		unconsumed
+	};
 }
 /**
 * Which engine a derived event belongs to. No IaC file declares one, so it
@@ -376,33 +396,30 @@ function extractEventFlows(graph) {
 	}
 	const derived = [];
 	const targetsByRule = /* @__PURE__ */ new Map();
+	const ruleEntry = (ruleId) => {
+		let entry = targetsByRule.get(ruleId);
+		if (!entry) {
+			entry = {
+				targetIds: [],
+				absorbedIds: []
+			};
+			targetsByRule.set(ruleId, entry);
+		}
+		return entry;
+	};
 	for (const node of graph.nodes) {
 		if (node.resourceType === "aws_cloudwatch_event_target") {
 			const ruleId = resolveTfRef(node.attributes.rule);
 			const targetId = resolveTfRef(node.attributes.arn);
 			if (!ruleId) continue;
-			let entry = targetsByRule.get(ruleId);
-			if (!entry) {
-				entry = {
-					targetIds: [],
-					absorbedIds: []
-				};
-				targetsByRule.set(ruleId, entry);
-			}
+			const entry = ruleEntry(ruleId);
 			entry.absorbedIds.push(node.id);
 			if (targetId && nodeIds.has(targetId)) entry.targetIds.push(targetId);
 		}
 		if (node.resourceType === "aws:cloudwatch/eventTarget:EventTarget") {
 			const ruleId = soleNeighborOfType(node.id, ResourceType.EVENTBRIDGE_RULE, neighbors, nodesById);
 			if (!ruleId) continue;
-			let entry = targetsByRule.get(ruleId);
-			if (!entry) {
-				entry = {
-					targetIds: [],
-					absorbedIds: []
-				};
-				targetsByRule.set(ruleId, entry);
-			}
+			const entry = ruleEntry(ruleId);
 			entry.absorbedIds.push(node.id);
 			const arnRef = typeof node.attributes.arn === "string" ? node.attributes.arn : null;
 			if (arnRef && nodeIds.has(arnRef)) entry.targetIds.push(arnRef);
@@ -434,25 +451,7 @@ function extractEventFlows(graph) {
 		const eventId = eventNodeId(d.busId, d.name);
 		let entry = events.get(eventId);
 		if (!entry) {
-			entry = {
-				node: {
-					id: eventId,
-					type: ResourceType.EVENT_TYPE,
-					provider: d.provider,
-					name: d.name,
-					resourceType: "arcsync:event",
-					attributes: {
-						...d.attributes,
-						derivedFrom: []
-					}
-				},
-				targets: /* @__PURE__ */ new Set(),
-				busId: d.busId,
-				derivedFrom: [],
-				producerIds: /* @__PURE__ */ new Set(),
-				emitterIds: /* @__PURE__ */ new Set(),
-				unconsumed: false
-			};
+			entry = newEventEntry(eventId, d.name, d.provider, d.attributes, d.busId, false);
 			events.set(eventId, entry);
 		}
 		for (const t of d.targets) entry.targets.add(t);
@@ -467,11 +466,7 @@ function extractEventFlows(graph) {
 		}
 	}
 	const sameName = /* @__PURE__ */ new Map();
-	const indexByName = (e) => {
-		const list = sameName.get(e.node.name);
-		if (list) list.push(e);
-		else sameName.set(e.node.name, [e]);
-	};
+	const indexByName = (e) => pushTo(sameName, e.node.name, e);
 	for (const e of events.values()) indexByName(e);
 	const withResolvedBus = publishFacts.map((fact) => ({
 		fact,
@@ -492,26 +487,10 @@ function extractEventFlows(graph) {
 		}
 		if (!entry) {
 			const eventId = eventNodeId(joinBusId, fact.eventName);
-			entry = {
-				node: {
-					id: eventId,
-					type: ResourceType.EVENT_TYPE,
-					provider: derivedProviderOf(joinBusId ? nodesById.get(joinBusId) : void 0),
-					name: fact.eventName,
-					resourceType: "arcsync:event",
-					attributes: {
-						eventType: fact.eventName,
-						unconsumed: true,
-						derivedFrom: []
-					}
-				},
-				targets: /* @__PURE__ */ new Set(),
-				busId: joinBusId,
-				derivedFrom: [],
-				producerIds: /* @__PURE__ */ new Set(),
-				emitterIds: /* @__PURE__ */ new Set(),
+			entry = newEventEntry(eventId, fact.eventName, derivedProviderOf(joinBusId ? nodesById.get(joinBusId) : void 0), {
+				eventType: fact.eventName,
 				unconsumed: true
-			};
+			}, joinBusId, true);
 			events.set(eventId, entry);
 			indexByName(entry);
 		}
@@ -529,6 +508,15 @@ function extractEventFlows(graph) {
 		targets: e.targets
 	})), consumeFacts, neighbors);
 	let counter = 0;
+	const flow = (source, target) => {
+		counter++;
+		edges.push({
+			id: `event-flow-${counter}`,
+			source,
+			target,
+			type: EdgeType.EVENT_FLOW
+		});
+	};
 	for (const entry of events.values()) {
 		entry.node.attributes.derivedFrom = entry.derivedFrom;
 		const detailType = entry.node.attributes.detailType;
@@ -541,39 +529,11 @@ function extractEventFlows(graph) {
 		if (engine) entry.node.engine = engine;
 		nodes.push(entry.node);
 		if (entry.busId) {
-			counter++;
-			edges.push(entry.unconsumed ? {
-				id: `event-flow-${counter}`,
-				source: entry.node.id,
-				target: entry.busId,
-				type: EdgeType.EVENT_FLOW
-			} : {
-				id: `event-flow-${counter}`,
-				source: entry.busId,
-				target: entry.node.id,
-				type: EdgeType.EVENT_FLOW
-			});
+			if (entry.unconsumed) flow(entry.node.id, entry.busId);
+			else flow(entry.busId, entry.node.id);
 		}
-		for (const target of entry.targets) {
-			if (absorbed.has(target)) continue;
-			counter++;
-			edges.push({
-				id: `event-flow-${counter}`,
-				source: entry.node.id,
-				target,
-				type: EdgeType.EVENT_FLOW
-			});
-		}
-		for (const producerId of /* @__PURE__ */ new Set([...entry.producerIds, ...entry.emitterIds])) {
-			if (absorbed.has(producerId)) continue;
-			counter++;
-			edges.push({
-				id: `event-flow-${counter}`,
-				source: producerId,
-				target: entry.node.id,
-				type: EdgeType.EVENT_FLOW
-			});
-		}
+		for (const target of entry.targets) if (!absorbed.has(target)) flow(entry.node.id, target);
+		for (const producerId of /* @__PURE__ */ new Set([...entry.producerIds, ...entry.emitterIds])) if (!absorbed.has(producerId)) flow(producerId, entry.node.id);
 	}
 	return {
 		...graph,

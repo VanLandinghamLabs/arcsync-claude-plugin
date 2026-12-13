@@ -1,5 +1,6 @@
 import { railBudgetSubscribers } from "./budgetSubscribers.mjs";
-import { fallbackRailFor, namesNode, railLabelFor, readAttributeEntry, referenceToken } from "./fallbackRail.mjs";
+import { fallbackRailFor, namesNode, nodesAfterFold, railLabelFor, readAttributeEntry, referenceToken } from "./fallbackRail.mjs";
+import { pushTo } from "./multimap.mjs";
 import { lookupByType } from "./typeLookup.mjs";
 import { EdgeType, ResourceType, hasGraphArrays } from "./types.mjs";
 // ../core/dist/graph/foldEventLeftovers.js
@@ -87,9 +88,7 @@ function foldSubscriptionsAndTargets(graph) {
 		if (rest.length > (named ? 0 : 1)) continue;
 		folded.add(node.id);
 		if (candidates.length === 0) {
-			const rails = railsByHub.get(hubId);
-			if (rails) rails.push(leftoverRail(node, kind));
-			else railsByHub.set(hubId, [leftoverRail(node, kind)]);
+			pushTo(railsByHub, hubId, leftoverRail(node, kind));
 			continue;
 		}
 		pending.push({
@@ -114,13 +113,7 @@ function foldSubscriptionsAndTargets(graph) {
 	}
 	return {
 		...graph,
-		nodes: graph.nodes.filter((n) => !folded.has(n.id)).map((n) => {
-			const rails = railsByHub.get(n.id);
-			return rails ? {
-				...n,
-				fallbackRails: [...n.fallbackRails ?? [], ...rails]
-			} : n;
-		}),
+		nodes: nodesAfterFold(graph.nodes, folded, railsByHub),
 		edges: [...survivingEdges, ...minted]
 	};
 }

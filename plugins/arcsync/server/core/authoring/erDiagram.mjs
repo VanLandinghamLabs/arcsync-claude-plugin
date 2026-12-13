@@ -1,3 +1,5 @@
+import { blockName } from "./source.mjs";
+// ../core/dist/authoring/erDiagram.js
 var START = /^erDiagram\b/;
 var NAME = String.raw`[A-Za-z_][\w-]*`;
 var ALIAS = String.raw`(?:\[\s*"?([^"\]]*)"?\s*\])?`;
@@ -40,7 +42,7 @@ var unquote = (s) => s.trim().replace(/^"(.*)"$/, "$1");
 * and skipped rather than failing the block, matching the other block parsers.
 */
 function parseErDiagram(block, diags) {
-	const blockId = block.id ?? `block-${block.index + 1}`;
+	const blockId = blockName(block);
 	const entities = /* @__PURE__ */ new Map();
 	const relationships = [];
 	const aliases = /* @__PURE__ */ new Map();

@@ -1,5 +1,6 @@
 import { createEdgeIdMinter } from "./edgeIds.mjs";
 import { stackMembership } from "./groupByStack.mjs";
+import { pushTo } from "./multimap.mjs";
 import { EdgeType, ResourceType } from "./types.mjs";
 // ../core/dist/graph/collapseIntegrations.js
 var CUSTOM_DOMAIN_RESOURCE_TYPES = /* @__PURE__ */ new Set([
@@ -39,18 +40,8 @@ function collapseIntegrations(graph) {
 	const edgesByTarget = /* @__PURE__ */ new Map();
 	const edgeBySourceTarget = /* @__PURE__ */ new Map();
 	for (const edge of graph.edges) {
-		let bySource = edgesBySource.get(edge.source);
-		if (!bySource) {
-			bySource = [];
-			edgesBySource.set(edge.source, bySource);
-		}
-		bySource.push(edge);
-		let byTarget = edgesByTarget.get(edge.target);
-		if (!byTarget) {
-			byTarget = [];
-			edgesByTarget.set(edge.target, byTarget);
-		}
-		byTarget.push(edge);
+		pushTo(edgesBySource, edge.source, edge);
+		pushTo(edgesByTarget, edge.target, edge);
 		const key = `${edge.source}->${edge.target}`;
 		if (!edgeBySourceTarget.has(key)) edgeBySourceTarget.set(key, edge);
 	}

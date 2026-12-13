@@ -1,4 +1,5 @@
 import { createEdgeIdMinter } from "./edgeIds.mjs";
+import { pushTo } from "./multimap.mjs";
 import { lookupByType } from "./typeLookup.mjs";
 import { EdgeType, ResourceType } from "./types.mjs";
 // ../core/dist/graph/groupByEngine.js
@@ -19,12 +20,7 @@ function groupByEngine(graph) {
 	const nodeEngine = new Map(graph.nodes.map((n) => [n.id, n.engine]));
 	for (const node of graph.nodes) {
 		if (!node.engine) continue;
-		let ids = byEngine.get(node.engine);
-		if (!ids) {
-			ids = [];
-			byEngine.set(node.engine, ids);
-		}
-		ids.push(node.id);
+		pushTo(byEngine, node.engine, node.id);
 	}
 	if (byEngine.size <= 1) return graph;
 	const alreadyContained = /* @__PURE__ */ new Set();

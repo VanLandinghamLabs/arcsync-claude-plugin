@@ -1,4 +1,5 @@
 import { parseMeta } from "./meta.mjs";
+import { blockName } from "./source.mjs";
 // ../core/dist/authoring/flowchart.js
 var DIRECTIONS = /* @__PURE__ */ new Map([
 	["TB", ["TB"]],
@@ -213,7 +214,7 @@ var position = (s, offset) => {
 var ABORT = Symbol("abort");
 var parseError = (message, offset) => Object.assign(new Error(message), { offset });
 var parseFlowchart = (block, diags, budget = edgeBudget()) => {
-	const blockName = block.id ?? `block-${block.index + 1}`;
+	const blockId = blockName(block);
 	const nodes = /* @__PURE__ */ new Map();
 	const edges = [];
 	const classDefs = /* @__PURE__ */ new Map();
@@ -225,7 +226,7 @@ var parseFlowchart = (block, diags, budget = edgeBudget()) => {
 	let generated = 0;
 	const report = (level, message, line, column) => diags.add({
 		level,
-		block: blockName,
+		block: blockId,
 		line,
 		column,
 		message
@@ -351,7 +352,7 @@ var parseFlowchart = (block, diags, budget = edgeBudget()) => {
 				else if (ch === "}" && --depth === 0) {
 					const pos = at(start + 1);
 					const meta = parseMeta(t.slice(start + 1, i + 1), {
-						block: blockName,
+						block: blockId,
 						...pos
 					}, diags);
 					if (!meta) throw ABORT;
@@ -815,4 +816,4 @@ var parseFlowchart = (block, diags, budget = edgeBudget()) => {
 		classDefs
 	};
 };
-export { MAX_AUTHORED_EDGES, edgeBudget, parseFlowchart };
+export { ID_CHAR, MAX_AUTHORED_EDGES, edgeBudget, parseError, parseFlowchart, stripMarkdown };

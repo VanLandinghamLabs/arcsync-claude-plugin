@@ -1,8 +1,8 @@
+import { spawn } from "node:child_process";
+import { homedir, hostname } from "node:os";
 import { StdioServerTransport } from "./vendor/@modelcontextprotocol/sdk/dist/esm/server/stdio.mjs";
 import { buildServerApi, runCommand } from "./cli.mjs";
 import { createServer } from "./server.mjs";
-import { spawn } from "node:child_process";
-import { homedir, hostname } from "node:os";
 // src/index.ts
 var deps = {
 	env: process.env,
