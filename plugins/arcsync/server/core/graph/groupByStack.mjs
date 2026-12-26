@@ -3,26 +3,18 @@ import { pushTo } from "./multimap.mjs";
 import { EdgeType, ResourceType } from "./types.mjs";
 // ../core/dist/graph/groupByStack.js
 /**
-* An ARM resource type's namespace segment (e.g. "Microsoft.Web" out of
-* "Microsoft.Web/serverfarms/plan") — always `Word.Word`, per the ARM spec.
-* The armParser mints node ids as `<type>/<name>`, which collides with this
-* function's generic "first `/`-segment is a stack" convention: a single ARM
-* template with two or more provider namespaces has no stacks at all (#1275),
-* only resource-type prefixes that happen to contain a `/`.
+* An ARM resource type's namespace segment ("Microsoft.Web" in
+* "Microsoft.Web/serverfarms/plan"). `armParser` ids are `<type>/<name>`, which would
+* otherwise read as a stack prefix (#1275).
 *
-* This is a fallback shape guess, not the source of truth: an environment- or
-* region-suffixed document stem (`azuredeploy.prod`, `storage.westus2`) has
-* the same `Word.Word` shape and is a REAL document boundary. Any prefix
-* `graph.metadata.stackPrefixes` names is trusted over this pattern — see
-* `ArchGraphBuilder.addStackPrefixes`/`mergePrefixedGraphs`, the one place
-* that mints a genuine document prefix.
+* A guess by shape: a document stem such as `azuredeploy.prod` looks the same and is a real
+* boundary, so any prefix in `graph.metadata.stackPrefixes` is trusted over this pattern.
 */
 var ARM_PROVIDER_NAMESPACE = /^[A-Za-z][A-Za-z0-9]*\.[A-Za-z0-9]+$/;
 /**
-* The stack each node id belongs to, by `groupByStack`'s own rules: the id's
-* first `/`-segment, ARM provider namespaces excluded (see
-* `ARM_PROVIDER_NAMESPACE`), and only when the graph has two or more stacks.
-* A node with no stack maps to nothing.
+* The stack each node id belongs to, by `groupByStack`'s rules: the id's first `/`-segment,
+* ARM provider namespaces excluded, and only when the graph has two or more stacks. A node
+* with no stack maps to nothing.
 */
 function stackMembership(graph) {
 	const isArm = graph.metadata?.source === "arm";
@@ -48,13 +40,12 @@ var NESTED_STACK_RESOURCE = /^(.*)NestedStack(.+)NestedStackResource[0-9A-F]{8}$
 * Stage stack's artifact id). */
 var CDK_ID_HASH = /[0-9A-F]{8}$/;
 /**
-* The child stack each CDK nested-stack resource deploys, keyed by the
-* resource's node id. The child's template file is named after its full
-* construct path plus a hash: the parent's name (without its own hash) and the
-* scope path from the resource's logical id. A resource with no single
-* matching stack in the graph is left out.
+* The child stack each CDK nested-stack resource deploys, keyed by the resource's node id.
+* The child's template file is named after its construct path plus a hash. A resource with
+* no single matching stack is left out.
 */
-function nestedStackChildren(graph, stackOf, stackNames) {
+function nestedStackChildren(graph, stackOf = stackMembership(graph)) {
+	const stackNames = new Set(stackOf.values());
 	const children = /* @__PURE__ */ new Map();
 	for (const node of graph.nodes) {
 		const parent = stackOf.get(node.id);
@@ -70,16 +61,12 @@ function nestedStackChildren(graph, stackOf, stackNames) {
 /**
 * Groups nodes into CloudFormation stack containers using CONTAINS edges.
 *
-* Extracts stack names from node ID prefixes (e.g., "CCHttpApi/CreateFn" → stack "CCHttpApi").
-* Creates virtual stack nodes and CONTAINS edges from stack → its top-level resources.
-* Resources already contained by another node (e.g., routes inside an API Gateway)
-* are skipped — their container becomes the stack's direct child instead.
+* The stack name is the node id's prefix ("CCHttpApi/CreateFn" is in "CCHttpApi").
+* Resources another node already contains are skipped; their container becomes the stack's
+* child instead.
 *
-* Skipped when fewer than 2 stacks are detected (no grouping needed). For an ARM
-* graph, a prefix that looks like an ARM provider namespace is never treated as a
-* stack unless `graph.metadata.stackPrefixes` explicitly names it (see
-* `ARM_PROVIDER_NAMESPACE`) — a multi-document ARM parse still groups per document
-* because `mergePrefixedGraphs` records each document's filename stem there.
+* Skipped with fewer than 2 stacks. A prefix that looks like an ARM provider namespace
+* counts only when `stackPrefixes` names it.
 */
 function groupByStack(graph) {
 	const alreadyContained = /* @__PURE__ */ new Set();
@@ -88,7 +75,7 @@ function groupByStack(graph) {
 	const stacks = /* @__PURE__ */ new Map();
 	for (const [nodeId, stackName] of stackOf) pushTo(stacks, stackName, nodeId);
 	if (stacks.size <= 1) return graph;
-	const nestedChildren = nestedStackChildren(graph, stackOf, new Set(stacks.keys()));
+	const nestedChildren = nestedStackChildren(graph, stackOf);
 	const childEngine = /* @__PURE__ */ new Map();
 	for (const node of graph.nodes) {
 		const child = nestedChildren.get(node.id);
@@ -115,6 +102,7 @@ function groupByStack(graph) {
 		target: `stack:${child}`,
 		type: EdgeType.CONTAINS
 	});
+	const stackLabels = new Map(Object.entries(graph.metadata?.stackLabels ?? {}));
 	for (const [stackName, nodeIds] of stacks) {
 		const stackId = `stack:${stackName}`;
 		const engine = childEngine.get(stackName);
@@ -122,7 +110,7 @@ function groupByStack(graph) {
 			id: stackId,
 			type: ResourceType.CLOUDFORMATION_STACK,
 			provider: "aws",
-			name: stackName,
+			name: stackLabels.get(stackName) ?? stackName,
 			resourceType: "AWS::CloudFormation::Stack",
 			attributes: {},
 			...engine && { engine }
@@ -143,4 +131,4 @@ function groupByStack(graph) {
 		metadata: graph.metadata
 	};
 }
-export { groupByStack, stackMembership };
+export { groupByStack, nestedStackChildren, stackMembership };

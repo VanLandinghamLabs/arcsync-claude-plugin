@@ -7,17 +7,9 @@ import { GCP_ICON_FILENAMES } from "./gcpIconRegistry.mjs";
 import { unknownIconSubpath } from "./unknownIconFallback.mjs";
 // ../core/dist/icons/iconAssets.js
 /**
-* `resourceType` → `<vendor>/<file>.svg`, relative to wherever the icon assets
-* happen to be rooted — `/icons/` over HTTP for the SPA, a directory on disk
-* for the thumbnail renderer. The vendor prefix is the only thing the three
-* registries don't already carry, and it is exactly what both renderers used
-* to bolt on themselves.
-*
-* Lives in core because the SPA canvas and the server-side thumbnail draw the
-* same node from the same registries and must not disagree about which file
-* that is — the drift class described in `estimateNodeHeight.ts`'s header, and
-* the reason `ICON_MAP` was moved off its hand-written GCP/Azure tables in
-* #719. A type absent here has no icon on either surface.
+* `resourceType` → `<vendor>/<file>.svg`, relative to the icon root: `/icons/` over HTTP
+* for the SPA, a directory on disk for the thumbnail renderer. In core so the two cannot
+* disagree. A type absent here has no icon on either surface.
 */
 var ICON_SUBPATHS = {};
 for (const [resourceType, filename] of Object.entries(AWS_ICON_FILENAMES)) ICON_SUBPATHS[resourceType] = `aws/${filename}`;

@@ -158,4 +158,4 @@ function collapseIntegrations(graph) {
 	};
 }
 var isResourceTypeIn = (node, types) => node !== void 0 && types.has(node.resourceType);
-export { collapseIntegrations };
+export { API_MAPPING_RESOURCE_TYPES, CUSTOM_DOMAIN_RESOURCE_TYPES, collapseIntegrations };

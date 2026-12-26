@@ -1,7 +1,7 @@
 import { ResourceType } from "./types.mjs";
 // ../core/dist/graph/authored.js
 /**
-* Hand-authored nodes (`docs/superpowers/specs/2026-10-21-arcsync-diagram-syntax-and-interactive-embeds-design.md` §2):
+* Hand-authored nodes:
 * `type: "authored"`, with `attributes.icon` (a namespaced id such as `user` or
 * `aws:lambda`), `attributes.kind` (free text such as `zone`), and any other
 * properties. Nothing here applies to an IaC-parsed resource; the one authored

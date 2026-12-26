@@ -77,7 +77,8 @@ function makeSessionClient(deps) {
 	}
 	return {
 		get: (path) => call((c) => c.get(path)),
-		post: (path, body) => call((c) => c.post(path, body))
+		post: (path, body) => call((c) => c.post(path, body)),
+		put: (path, body) => call((c) => c.put(path, body))
 	};
 }
 export { makeSessionClient };

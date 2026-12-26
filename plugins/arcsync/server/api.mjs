@@ -124,7 +124,8 @@ function makeApiClient(config, fetchImpl, now) {
 	}
 	return {
 		get: (path) => request("GET", path),
-		post: (path, body) => request("POST", path, body)
+		post: (path, body) => request("POST", path, body),
+		put: (path, body) => request("PUT", path, body)
 	};
 }
 export { ApiError, CredentialRejectedError, makeApiClient };

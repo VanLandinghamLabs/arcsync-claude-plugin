@@ -199,18 +199,11 @@ var EdgeType;
 	EdgeType["EVENT_FLOW"] = "event-flow";
 })(EdgeType || (EdgeType = {}));
 /**
-* The engines ArcSync executes server-side, in a per-language sandbox builder.
+* The engines ArcSync executes server-side, in a per-language sandbox builder, and the only
+* ones `checkAndConsumeSynth` meters. Everything else parses statically at almost no cost.
 *
-* These are the two expensive ones — a 10 GB Docker Lambda running a package
-* manager and a synth for 25-160s — and the only two `checkAndConsumeSynth`
-* meters against `serverSynthsPerMonth`. Everything else parses statically on
-* the cheap lane at roughly $0.00008.
-*
-* Spelled once, as an array, because two places have to agree on it and used
-* to do so by repeating a literal: the sandbox router decides here whether to
-* charge a synth, and the Action's Lane A exists precisely to move this set
-* into the caller's own CI. An engine metered here with no Action path leaves
-* those users nothing to do but stop at the quota or pay (#1083).
+* Shared with the sandbox router, which decides whether to charge. An engine metered here
+* with no path through the Action leaves its users only the quota or an upgrade (#1083).
 */
 var SERVER_SYNTH_ENGINES = ["cdk", "pulumi"];
 [...SERVER_SYNTH_ENGINES];

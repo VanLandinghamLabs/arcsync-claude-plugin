@@ -16,17 +16,12 @@ function normalizeKey(key) {
 	return key.toLowerCase().replace(/[_-]/g, "");
 }
 /**
-* Keys whose subtree declares a fallback target — matched against attribute
-* keys by `foldFallbackNodes`' walk, and against `ResourceEdge.viaProperty` by
-* its `declaredByEdge`. Normalized (lowercase,
-* `_`/`-` stripped) so CloudFormation's `RedrivePolicy`, Terraform's
-* `redrive_policy` and Pulumi's `redrivePolicy` all collapse to one entry.
-* Kept here rather than in `foldFallbackNodes` so `isFallbackProperty`'s
-* readers do not pull that whole pass into their chunk.
+* Keys whose subtree declares a fallback target, matched against attribute keys and against
+* `ResourceEdge.viaProperty`. Normalized (lowercase, `_`/`-` stripped), so `RedrivePolicy`,
+* `redrive_policy` and `redrivePolicy` are one entry.
 *
-* `redriveallowpolicy` is deliberately absent: it names the queues allowed to
-* redrive INTO this one — the reverse direction — so folding on it would swallow
-* a real source queue.
+* `redriveallowpolicy` is deliberately absent: it names the queues allowed to redrive into
+* this one, so folding on it would swallow a real source queue.
 */
 var FALLBACK_KEYS = /* @__PURE__ */ new Set([
 	"redrivepolicy",
@@ -43,23 +38,18 @@ var FALLBACK_KEYS = /* @__PURE__ */ new Set([
 /**
 * Whether a parser should record `property` as an edge's `viaProperty`.
 *
-* The Terraform plan and ARM parsers tag ONLY fallback-keyed properties, never
-* every reference. The Pulumi plan parser is the exception (#2936): its inputs
-* keep no reference at all, so it tags every edge, preferring a fallback key
-* when several properties name one target, and every reader that treats a tag
-* as meaning something tests it with this function. Why the others tag only
-* fallback keys:
+* The Terraform plan and ARM parsers tag only fallback-keyed properties. The Pulumi plan
+* parser tags every edge (#2936), because its inputs keep no reference at all, so every
+* reader must test a tag with this function. Why the others do not:
 *
-* - It makes the choice order-independent. Both callers keep the first property
-*   that names a given target, and a DLQ referenced from some other property
-*   too (a `policy`, a `tags` blob) would otherwise win or lose on JSON key
-*   order and silently stop folding.
-* - `viaProperty` is PERSISTED. Tagging every edge grows the canonical graph by
-*   ~37 bytes per edge, and `writeHistorySnapshot` stores `graphData` inline in
-*   a DynamoDB item against a hard 400 KB cap with no S3 fallback.
-* - The field reaches anonymous gallery viewers through the public read, which
-*   filters nodes and edges by predicate but never picks fields. Recording only
-*   what the fold needs keeps that surface to a handful of known key names.
+* 1. Callers keep the first property that names a target, so tagging all of them would make
+* the fold depend on JSON key order.
+*
+* 2. The field is persisted, and `writeHistorySnapshot` stores the graph inline against
+* DynamoDB's 400 KB item cap.
+*
+* 3. It reaches anonymous gallery viewers, so it should hold only a handful of known key
+* names.
 */
 function isFallbackProperty(property) {
 	return FALLBACK_KEYS.has(normalizeKey(property));
@@ -83,13 +73,9 @@ function readString(bag, wanted) {
 	return typeof value === "string" && value.length > 0 ? value : void 0;
 }
 /**
-* The rail's short type tag.
-*
-* Keyed off the normalized attribute key that declared a fallback fold, or —
-* for `foldNetworkGlue`, which keys on reference edges rather than on a bag —
-* off the join RESOURCE's own name. One switch rather than a table per pass:
-* the tag drives `fallbackRailNameLeft`, so two tables is how one renderer
-* would start reserving a width the other does not.
+* The rail's short type tag, keyed off the normalized attribute key that declared a
+* fallback fold, or off the join resource's name for `foldNetworkGlue`. One switch for
+* both, because the tag drives `fallbackRailNameLeft`.
 */
 function railLabelFor(key) {
 	if (FALLBACK_LOG_KEYS.has(key)) return "LOGS";
@@ -105,17 +91,9 @@ function railLabelFor(key) {
 	return "DLQ";
 }
 /**
-* One rail, from the node it folds.
-*
-* Exported so every producer builds the shape through exactly this function
-* rather than assembling it by hand — `displayFilter`'s log-group
-* compensation, `foldFallbackNodes`' own fold, and `foldNetworkGlue`'s two
-* networking rails all write the same four fields, and a hand-built one is how
-* their contents would quietly start disagreeing.
-*
-* `policy` is the caller's, not derived here: a dead-letter rail expands to a
-* redrive policy, a route's to its destination and target, and there is no
-* shared reading of a folded node that produces both.
+* One rail, from the node it folds. Every producer builds the shape here, so their contents
+* cannot disagree. `policy` is the caller's: a dead-letter rail expands to a redrive policy
+* and a route's to its destination.
 */
 function fallbackRailFor(folded, label, policy, name) {
 	return {
@@ -126,11 +104,9 @@ function fallbackRailFor(folded, label, policy, name) {
 	};
 }
 /**
-* The nodes a fold leaves behind: the folded ones dropped, and each survivor's
-* new rails APPENDED to whatever it already carries, never replacing it.
-* `filterGraphForDisplay` stamps a LOGS rail upstream of the folds (see
-* `collectLogGroupRails`), and overwriting would silently drop it on any node
-* that also gains a rail here.
+* The nodes a fold leaves behind: the folded ones dropped, and each survivor's new rails
+* appended to what it already carries. Never replace them: `filterGraphForDisplay` stamps a
+* LOGS rail before the folds run.
 */
 function nodesAfterFold(nodes, foldedIds, railsByParent) {
 	return nodes.filter((n) => !foldedIds.has(n.id)).map((n) => {

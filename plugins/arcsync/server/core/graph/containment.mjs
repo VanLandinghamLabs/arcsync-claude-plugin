@@ -26,10 +26,8 @@ function resolveContainment(graph) {
 	};
 }
 /**
-* `resolveContainment` reshaped as the container → children-set map the
-* geometry passes want, with an entry for every container — including one that
-* won no children, so `containers.has(id)` keeps answering "is a container"
-* rather than "has children of its own".
+* `resolveContainment` as the container → children-set map the geometry passes want. Every
+* container has an entry, so `containers.has(id)` means "is a container".
 */
 function containerChildSets(graph) {
 	return containerChildSetsOf(resolveContainment(graph));

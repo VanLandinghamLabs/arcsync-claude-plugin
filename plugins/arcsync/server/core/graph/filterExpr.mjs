@@ -1,61 +1,64 @@
 // ../core/dist/graph/filterExpr.js
 var ParseFail = class extends Error {};
-function tokenizeCel(src) {
+var CEL = {
+	quote: "\"",
+	symbols: [
+		["!=", "neq"],
+		["&&", "and"],
+		["||", "or"],
+		["(", "lparen"],
+		[")", "rparen"],
+		[",", "comma"],
+		["=", "eq"],
+		["!", "not"]
+	],
+	word: /[A-Za-z_][A-Za-z0-9_.:-]*/y
+};
+var SQL = {
+	quote: "'",
+	symbols: [
+		["<>", "neq"],
+		["!=", "neq"],
+		["(", "lparen"],
+		[")", "rparen"],
+		["=", "eq"]
+	],
+	word: /[A-Za-z_][A-Za-z0-9_.]*/y
+};
+function tokenize(src, { quote, symbols, word }) {
 	const tokens = [];
 	let i = 0;
 	while (i < src.length) {
-		const c = src[i];
-		if (/\s/.test(c)) {
+		if (/\s/.test(src[i])) {
 			i++;
 			continue;
 		}
-		if (c === "(") {
-			tokens.push({ t: "lparen" });
-			i++;
-		} else if (c === ")") {
-			tokens.push({ t: "rparen" });
-			i++;
-		} else if (c === ",") {
-			tokens.push({ t: "comma" });
-			i++;
-		} else if (c === "=") {
-			if (src[i + 1] === "=") throw new ParseFail();
-			tokens.push({ t: "eq" });
-			i++;
-		} else if (c === "!" && src[i + 1] === "=") {
-			tokens.push({ t: "neq" });
-			i += 2;
-		} else if (c === "!") {
-			tokens.push({ t: "not" });
-			i++;
-		} else if (c === "&" && src[i + 1] === "&") {
-			tokens.push({ t: "and" });
-			i += 2;
-		} else if (c === "|" && src[i + 1] === "|") {
-			tokens.push({ t: "or" });
-			i += 2;
-		} else if (c === "\"") {
-			const end = src.indexOf("\"", i + 1);
+		const symbol = symbols.find(([text]) => src.startsWith(text, i));
+		if (symbol) {
+			tokens.push({ t: symbol[1] });
+			i += symbol[0].length;
+			continue;
+		}
+		if (src[i] === quote) {
+			const end = src.indexOf(quote, i + 1);
 			if (end === -1) throw new ParseFail();
 			tokens.push({
 				t: "str",
 				v: src.slice(i + 1, end)
 			});
 			i = end + 1;
-		} else if (/[A-Za-z_]/.test(c)) {
-			let j = i;
-			while (j < src.length && /[A-Za-z0-9_.:-]/.test(src[j])) j++;
-			const word = src.slice(i, j);
-			const lower = word.toLowerCase();
-			if (lower === "and") tokens.push({ t: "and" });
-			else if (lower === "or") tokens.push({ t: "or" });
-			else if (lower === "not") tokens.push({ t: "not" });
-			else tokens.push({
-				t: "ident",
-				v: word
-			});
-			i = j;
-		} else throw new ParseFail();
+			continue;
+		}
+		word.lastIndex = i;
+		const v = word.exec(src)?.[0];
+		if (!v) throw new ParseFail();
+		const lower = v.toLowerCase();
+		if (lower === "and" || lower === "or" || lower === "not" || lower === "like") tokens.push({ t: lower });
+		else tokens.push({
+			t: "ident",
+			v
+		});
+		i += v.length;
 	}
 	return tokens;
 }
@@ -169,60 +172,10 @@ function parseCelPrimary(ctx) {
 function parseCelFilter(src) {
 	if (typeof src !== "string" || !src.trim()) return null;
 	try {
-		return parseBool(tokenizeCel(src), parseCelPrimary);
+		return parseBool(tokenize(src, CEL), parseCelPrimary);
 	} catch {
 		return null;
 	}
-}
-function tokenizeSql(src) {
-	const tokens = [];
-	let i = 0;
-	while (i < src.length) {
-		const c = src[i];
-		if (/\s/.test(c)) {
-			i++;
-			continue;
-		}
-		if (c === "(") {
-			tokens.push({ t: "lparen" });
-			i++;
-		} else if (c === ")") {
-			tokens.push({ t: "rparen" });
-			i++;
-		} else if (c === "<" && src[i + 1] === ">") {
-			tokens.push({ t: "neq" });
-			i += 2;
-		} else if (c === "!" && src[i + 1] === "=") {
-			tokens.push({ t: "neq" });
-			i += 2;
-		} else if (c === "=") {
-			tokens.push({ t: "eq" });
-			i++;
-		} else if (c === "'") {
-			const end = src.indexOf("'", i + 1);
-			if (end === -1) throw new ParseFail();
-			tokens.push({
-				t: "str",
-				v: src.slice(i + 1, end)
-			});
-			i = end + 1;
-		} else if (/[A-Za-z_]/.test(c)) {
-			let j = i;
-			while (j < src.length && /[A-Za-z0-9_.]/.test(src[j])) j++;
-			const word = src.slice(i, j);
-			const lower = word.toLowerCase();
-			if (lower === "and") tokens.push({ t: "and" });
-			else if (lower === "or") tokens.push({ t: "or" });
-			else if (lower === "not") tokens.push({ t: "not" });
-			else if (lower === "like") tokens.push({ t: "like" });
-			else tokens.push({
-				t: "ident",
-				v: word
-			});
-			i = j;
-		} else throw new ParseFail();
-	}
-	return tokens;
 }
 /** sys./user. namespace prefixes strip to the bare key; any other dotted ident is invalid. */
 function sqlKey(ident) {
@@ -269,7 +222,7 @@ function parseSqlPrimary(ctx) {
 function parseSqlFilter(src) {
 	if (typeof src !== "string" || !src.trim()) return null;
 	try {
-		return parseBool(tokenizeSql(src), parseSqlPrimary);
+		return parseBool(tokenize(src, SQL), parseSqlPrimary);
 	} catch {
 		return null;
 	}

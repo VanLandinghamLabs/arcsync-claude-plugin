@@ -62,17 +62,28 @@ function foldSubscriptionsAndTargets(graph) {
 	const minted = [];
 	const railsByHub = /* @__PURE__ */ new Map();
 	const pending = [];
+	const leftovers = [];
 	for (const node of graph.nodes) {
 		if (node.type !== ResourceType.UNKNOWN) continue;
 		const kind = lookupByType(KIND_BY_RESOURCE_TYPE, node.resourceType);
-		if (!kind || containerIds.has(node.id)) continue;
-		const neighbours = [];
-		for (const edge of graph.edges) {
-			if (edge.type === EdgeType.CONTAINS) continue;
-			const otherId = edge.source === node.id ? edge.target : edge.target === node.id ? edge.source : null;
-			const other = otherId === null || otherId === node.id ? void 0 : nodeById.get(otherId);
-			if (other && !neighbours.includes(other)) neighbours.push(other);
-		}
+		if (kind && !containerIds.has(node.id)) leftovers.push({
+			node,
+			kind
+		});
+	}
+	if (leftovers.length === 0) return graph;
+	const neighboursOf = new Map(leftovers.map(({ node }) => [node.id, /* @__PURE__ */ new Set()]));
+	const meet = (id, otherId) => {
+		const other = otherId === id ? void 0 : nodeById.get(otherId);
+		if (other) neighboursOf.get(id)?.add(other);
+	};
+	for (const edge of graph.edges) {
+		if (edge.type === EdgeType.CONTAINS) continue;
+		meet(edge.source, edge.target);
+		meet(edge.target, edge.source);
+	}
+	for (const { node, kind } of leftovers) {
+		const neighbours = [...neighboursOf.get(node.id)];
 		let hub;
 		for (const type of HUB_TYPES[kind]) {
 			hub = neighbours.find((n) => n.type === type);

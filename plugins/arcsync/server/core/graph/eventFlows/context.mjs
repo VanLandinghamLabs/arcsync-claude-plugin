@@ -23,6 +23,12 @@ function buildNeighborIndex(edges) {
 	}
 	return index;
 }
+/** The same edges as `buildNeighborIndex`, by source only: what each node itself references. */
+function buildOutgoingIndex(edges) {
+	const index = /* @__PURE__ */ new Map();
+	for (const e of edges) if (NEIGHBOR_EDGE_TYPES.has(e.type)) addTo(index, e.source, e.target);
+	return index;
+}
 function consumersOf(nodeId, exclude, neighbors) {
 	const set = neighbors.get(nodeId);
 	if (!set) return [];
@@ -73,4 +79,4 @@ function firstBlock(value) {
 	const v = Array.isArray(value) ? value[0] : value;
 	return v != null && typeof v === "object" && !Array.isArray(v) ? v : null;
 }
-export { buildNeighborIndex, consumersOf, eventsFromFilter, firstBlock, soleNeighborOfType, subscriptionBase };
+export { buildNeighborIndex, buildOutgoingIndex, consumersOf, eventsFromFilter, firstBlock, soleNeighborOfType, subscriptionBase };

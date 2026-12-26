@@ -1,9 +1,11 @@
 import { AUTHORED_CONTRACT_KEYS, authoredHeaderLabel, isAuthored, stringAttr } from "../../graph/authored.mjs";
 import { authoredColors } from "../../graph/authoredDepth.mjs";
 import { containerChildSets } from "../../graph/containment.mjs";
+import "../../graph/edgeSemantics.mjs";
 import { foldNetworkGlue } from "../../graph/foldNetworkGlue.mjs";
 import { prepare } from "../../graph/preparePipeline.mjs";
 import { CATEGORY_BY_TYPE } from "../../graph/resourceCategory.mjs";
+import { isInferredEdge } from "../../graph/inferredEdge.mjs";
 import { CATEGORY_COLORS } from "../../graph/resourceColors.mjs";
 import { apiGatewayTypeLabel } from "../../graph/stageTypes.mjs";
 import { lookupByType } from "../../graph/typeLookup.mjs";
@@ -193,10 +195,12 @@ var RESOURCE_DISPLAY_NAMES = {
 	[ResourceType.UNKNOWN]: "Resource"
 };
 var displayNameOf = (type) => lookupByType(RESOURCE_DISPLAY_NAMES, type) ?? "Resource";
-/** Every lowercase word mermaid@11.17's flowchart lexer rejects as a node or
-* subgraph id — probed against the real parser, which is case-sensitive here
-* (`End` and `Default` parse fine). A Serverless function key or a CFN logical
-* id can be any of them, and one bare keyword fails the whole diagram. */
+/**
+* Every lowercase word Mermaid's flowchart lexer rejects as a node or subgraph id, probed
+* against the real parser (11.17), which is case-sensitive here: `End` and `Default` parse
+* fine. A Serverless function key or CFN logical id can be any of them, and one bare
+* keyword fails the whole diagram.
+*/
 var MERMAID_RESERVED_IDS = /* @__PURE__ */ new Set([
 	"end",
 	"style",
@@ -219,13 +223,11 @@ var MERMAID_RESERVED_IDS = /* @__PURE__ */ new Set([
 /** ArcSync's parser also reads a bare `direction` as its keyword. */
 var ARCSYNC_RESERVED_IDS = /* @__PURE__ */ new Set([...MERMAID_RESERVED_IDS, "direction"]);
 /**
-* Raw node id → Mermaid id, injective over `ids`. Replacing every character
-* outside `[A-Za-z0-9_]` with `_` is lossy (`a-b`, `a.b` and `a_b` all land on
-* `a_b`). Ids that are already valid keep their exact name; the rest take a
-* `_2`, `_3`… suffix on collision, assigned in sorted raw-id order so the
-* answer depends on the id set and not on parser order. Never emits `-`,
-* which the layout harnesses rely on to split Mermaid's `flowchart-<id>-<n>`
-* element ids.
+* Raw node id → Mermaid id, injective over `ids`. Replacing every character outside
+* `[A-Za-z0-9_]` with `_` makes `a-b` and `a.b` collide, so ids that are already valid keep
+* their name and the rest take a `_2`, `_3`… suffix on collision, in sorted raw-id order.
+* Never emits `-`: the layout harnesses split Mermaid's `flowchart-<id>-<n>` element ids on
+* it.
 */
 function mermaidNodeIds(ids, reserved = MERMAID_RESERVED_IDS) {
 	const result = /* @__PURE__ */ new Map();
@@ -247,12 +249,12 @@ function mermaidNodeIds(ids, reserved = MERMAID_RESERVED_IDS) {
 }
 var CATEGORY_TEXT = {
 	networking: "#9a3412",
-	compute: "#1e40af",
+	compute: "#075985",
 	storage: "#166534",
 	security: "#6b21a8",
-	messaging: "#92400e",
+	messaging: "#713f12",
 	events: "#9d174d",
-	infra: "#334155"
+	infra: "#44403c"
 };
 var CLASS_DEF_LINES = Object.entries(CATEGORY_COLORS).map(([cat, c]) => `classDef ${cat} fill:${c.bg},stroke:${c.border},color:${CATEGORY_TEXT[cat]}`);
 var DELTA_CLASS_DEF_LINES = ["classDef arcAdded stroke:#16a34a,stroke-width:3px", "classDef arcChanged stroke:#d97706,stroke-width:3px,stroke-dasharray:6 3"];
@@ -273,23 +275,16 @@ function getStyleSuffix(type) {
 	return cls ? `:::${cls}` : "";
 }
 /**
-* Neutralise text destined for a quoted Mermaid label (node `["..."]`,
-* subgraph, or edge `|"..."|`). Names come from arbitrary user IaC (event
-* detail-types, SNS filter values, resource/stack/integration names) and the
-* frontend renders Mermaid with HTML labels, so an unescaped `"` breaks out of
-* the label quotes and `<`/`>` are an HTML-injection vector (e.g.
-* `<img onerror=...>`). Mermaid accepts entities inside quoted labels, so this
-* is safe to apply unconditionally.
+* Neutralise text destined for a quoted Mermaid label. Names come from arbitrary user IaC
+* and the frontend renders Mermaid with HTML labels, so an unescaped `"` breaks out of the
+* label and `<`/`>` are an HTML-injection vector.
 *
-* Mermaid strips directives from the whole source before it lexes anything, so
-* quotes do not protect a `%%{`: unclosed it eats the rest of the diagram, and
-* closed it is a config directive. A lone `%` stays as written, keeping ordinary
-* labels readable in the source.
+* Mermaid strips directives before it lexes, so quotes do not protect a `%%{`. A lone `%`
+* stays as written.
 *
-* No `#` may reach Mermaid, so these entities stay named. Its `#\w+;` handling
-* reads `#12;` as an entity and turns `&#96;` into a stray `&`, and its
-* `style.*:\S*#.*;` rewrite, which the icon tag's `style` attribute triggers,
-* drops the last `;` of any line with a `#` in it, breaking the entity it ends.
+* No `#` may reach Mermaid, so these entities stay named: it reads `#12;` as an entity,
+* turns `&#96;` into a stray `&`, and drops the last `;` of any line that has a `style`
+* attribute and a `#`.
 */
 function escapeMermaidLabel(text) {
 	return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/#/g, "&num;").replace(/`/g, "&grave;").replace(/%(?=%)/g, "&percnt;");
@@ -352,16 +347,10 @@ function arcsyncMeta(node, label) {
 	return entries.length > 0 ? `@{ ${entries.join(", ")} }` : "";
 }
 /**
-* The rail tags this renderer draws.
-*
-* ONLY the ones `foldNetworkGlue` and `foldEventLeftovers` produce, the folds
-* this renderer runs, so a folded join or subscription still shows. A node reaching `renderMermaid` on the shipping path has
-* already been through `filterGraphForDisplay`, which stamps a `LOGS` rail on
-* every owner of a hidden log group — so rendering rails unconditionally put
-* `↳ LOGS Logs` on every Lambda in every PR comment and every `arcsync
-* generate` diagram. That is a change to diagrams this feature has nothing to
-* do with, and the name it prints is the log group's LOGICAL ID, which reads as
-* noise inline where it reads fine beside the card it hangs off on the canvas.
+* The rail tags this renderer draws: only those of `foldNetworkGlue` and
+* `foldEventLeftovers`, the folds it runs. `filterGraphForDisplay` stamps a `LOGS` rail on
+* every owner of a hidden log group, and drawing those would add a log group's logical id
+* to every Lambda in every PR comment.
 */
 var MERMAID_RAIL_LABELS = /* @__PURE__ */ new Set([
 	"ROUTE",
@@ -374,14 +363,9 @@ var MERMAID_RAIL_LABELS = /* @__PURE__ */ new Set([
 	"NOTIFY"
 ]);
 /**
-* The folded rails a card draws as strips, as extra lines under the node's
-* name — the closest thing this renderer has to the canvas's strip, and the
-* only way a folded route survives into an exported Markdown diagram at all.
-*
-* `<br/>` is emitted RAW, outside `escapeMermaidLabel`, exactly as the icon
-* `<img>` below already is: the escape exists to neutralise a resource NAME,
-* not the markup this function composes around it. Mermaid treats `<br/>` in
-* node text as a line break in every label mode.
+* The folded rails a card draws as strips, as extra lines under the node's name. `<br/>` is
+* emitted raw, outside `escapeMermaidLabel`, as the icon `<img>` is: the escape is for the
+* resource name, not the markup around it.
 */
 function railLines(node) {
 	return (node.fallbackRails ?? []).filter((rail) => MERMAID_RAIL_LABELS.has(rail.label)).map((rail) => `<br/>${escapeMermaidLabel(`↳ ${rail.label} ${rail.name}`)}`).join("");
@@ -407,7 +391,8 @@ function nodeLine(node, indent, ctx) {
 }
 function renderContainer(parentId, childIds, indent, ctx) {
 	const parent = ctx.nodeMap.get(parentId);
-	if (!parent) return;
+	if (!parent || ctx.rendered.has(parentId)) return;
+	ctx.rendered.add(parentId);
 	ctx.lines.push(ctx.options?.syntax === "arcsync" ? `${indent}subgraph ${ctx.ids.get(parentId)}${arcsyncShape(parent)}` : `${indent}subgraph ${ctx.ids.get(parentId)}["${getSubgraphLabel(parent)}"]`);
 	for (const childId of childIds) {
 		const grandchildren = ctx.containers.get(childId);
@@ -416,7 +401,8 @@ function renderContainer(parentId, childIds, indent, ctx) {
 			continue;
 		}
 		const child = ctx.nodeMap.get(childId);
-		if (child) ctx.lines.push(nodeLine(child, `${indent}  `, ctx));
+		ctx.rendered.add(childId);
+		ctx.lines.push(nodeLine(child, `${indent}  `, ctx));
 	}
 	ctx.lines.push(`${indent}end`);
 }
@@ -443,7 +429,7 @@ function edgeLine(edge, ids, arcsync) {
 	const source = ids.get(edge.source);
 	const target = ids.get(edge.target);
 	const text = edge.label && (arcsync ? arcsyncEdgeLabel : escapeMermaidLabel)(edge.label);
-	const dotted = edge.type === EdgeType.EVENT_FLOW || edge.inferredCrossEngine === true;
+	const dotted = edge.type === EdgeType.EVENT_FLOW || isInferredEdge(edge);
 	const shaft = dotted ? "-.-" : "--";
 	const meta = arcsync ? arcsyncEdgeMeta(edge, dotted) : "";
 	const label = text || meta ? `|"${text || ""}"|${meta}` : "";
@@ -469,14 +455,28 @@ function renderMermaid(graph, options) {
 		nodeMap,
 		ids,
 		lines,
-		options
+		options,
+		rendered: /* @__PURE__ */ new Set()
 	};
 	for (const [parentId, childSet] of containers) {
 		if (containedNodes.has(parentId)) continue;
 		renderContainer(parentId, childSet, "  ", ctx);
 	}
+	const parentEntry = /* @__PURE__ */ new Map();
+	for (const entry of containers) for (const kid of entry[1]) parentEntry.set(kid, entry);
+	for (const entry of containers) {
+		if (ctx.rendered.has(entry[0])) continue;
+		let at = entry;
+		const seen = /* @__PURE__ */ new Set();
+		while (!seen.has(at[0])) {
+			seen.add(at[0]);
+			at = parentEntry.get(at[0]) ?? at;
+		}
+		renderContainer(at[0], at[1], "  ", ctx);
+	}
 	for (const node of transformed.nodes) {
-		if (containers.has(node.id) || containedNodes.has(node.id)) continue;
+		if (ctx.rendered.has(node.id)) continue;
+		ctx.rendered.add(node.id);
 		lines.push(nodeLine(node, "  ", ctx));
 	}
 	lines.push(...deltaClassLines(delta, ids));
@@ -487,4 +487,4 @@ function renderMermaid(graph, options) {
 	}
 	return `${lines.join("\n")}\n`;
 }
-export { RESOURCE_DISPLAY_NAMES, mermaidNodeIds, renderMermaid };
+export { MERMAID_RAIL_LABELS, RESOURCE_DISPLAY_NAMES, mermaidNodeIds, renderMermaid };

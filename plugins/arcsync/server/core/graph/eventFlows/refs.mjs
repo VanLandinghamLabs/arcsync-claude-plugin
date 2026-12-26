@@ -48,6 +48,27 @@ function resolveTfRef(value) {
 	const m = value.match(/\$\{([a-z0-9_]+\.[A-Za-z0-9_-]+)\./);
 	return m ? m[1] : null;
 }
+/**
+* Resolve a TF reference to an existing node id: like `resolveTfRef`, but an
+* index (`aws_x.y[each.key].name`) may follow the label, and the id is retried
+* under the owning node's module-folder prefix (`api/aws_x.y`), which
+* `mergeTerraformModules` adds once more than one folder declares resources.
+*/
+function scopedTfRef(value, ownerId, nodeIds) {
+	if (typeof value !== "string") return null;
+	const m = value.match(/\$\{([a-z0-9_]+\.[A-Za-z0-9_-]+)[.[]/);
+	return m ? scopedIdMatch(m[1], ownerId, nodeIds) : null;
+}
+/** Every node id a TF value names anywhere inside it, prefix- and index-tolerant like `scopedTfRef`. */
+function scopedTfRefsIn(value, ownerId, nodeIds) {
+	const found = /* @__PURE__ */ new Set();
+	const text = JSON.stringify(value ?? null);
+	for (const m of text.matchAll(/\$\{([a-z0-9_]+\.[A-Za-z0-9_-]+)[.[}]/g)) {
+		const id = scopedIdMatch(m[1], ownerId, nodeIds);
+		if (id) found.add(id);
+	}
+	return found;
+}
 /** Parse an event pattern that may be a CFN object or a Terraform JSON string. */
 function parsePattern(raw) {
 	if (raw != null && typeof raw === "object" && !Array.isArray(raw)) return raw;
@@ -63,4 +84,4 @@ function stringValues(value) {
 	if (!Array.isArray(value) || value.length === 0) return null;
 	return value.every((v) => typeof v === "string") ? value : null;
 }
-export { getAttLogicalId, parsePattern, resolveCfnRef, resolveTfRef, scopedCfnRef, scopedIdMatch, stringValues };
+export { getAttLogicalId, parsePattern, resolveCfnRef, resolveTfRef, scopedCfnRef, scopedIdMatch, scopedTfRef, scopedTfRefsIn, stringValues };

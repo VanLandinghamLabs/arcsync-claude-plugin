@@ -1,4 +1,5 @@
-import { enum as _enum, number, string } from "./vendor/zod/v4/classic/schemas.mjs";
+import { array, enum as _enum, number, object, string } from "./vendor/zod/v4/classic/schemas.mjs";
+import { BRIEFING_LIMITS } from "./core/graph/briefing.mjs";
 import { canonicalFieldsOf } from "./core/graphRead.mjs";
 import { renderMermaid } from "./core/renderers/mermaid/mermaidRenderer.mjs";
 import { canvasUrl, compact, describeResource, diagramTitle, findResource, graphAsJson, graphOf, matchesQuery, nodeRef, summarizeListItem } from "./graph.mjs";
@@ -121,8 +122,13 @@ var getDiagram = defineTool({
 		}
 		if (format === "json") return boundedJson({
 			...header,
+			...top.briefing ? { briefing: top.briefing } : {},
 			...graphAsJson(graph)
-		}, canvasUrl(appUrl, diagramId), ["resources", "relationships"], " Call describe_resource for one resource.");
+		}, canvasUrl(appUrl, diagramId), [
+			"resources",
+			"relationships",
+			"briefing.groups"
+		], " Call describe_resource for one resource.");
 		const mermaid = renderMermaid(graph);
 		const clipped = mermaid.length > MAX_OUTPUT_CHARS ? `${mermaid.slice(0, MAX_OUTPUT_CHARS)}\n%% truncated: ${mermaid.length} characters in full; open the canvas for the whole diagram` : mermaid;
 		return [
@@ -135,6 +141,31 @@ var getDiagram = defineTool({
 			clipped,
 			"```"
 		].join("\n");
+	}
+});
+var nodeIds = array(string().min(1)).min(1).describe("Resource ids, exactly as get_diagram returns them.");
+var describeDiagram = defineTool({
+	name: "describe_diagram",
+	title: "Write a diagram's summary and group names",
+	description: "Store a short summary of a parsed diagram, and names for its groups of resources, for everyone in the workspace to see on the canvas. Call get_diagram with `format: \"json\"` first and use only the resource ids it returns: each sentence and each group must point at the resources it is about, and one id the parse does not have refuses the whole call. Say only what the resources and relationships show. This replaces the summary and names stored before; an empty `summary` and `groups` remove them.",
+	inputSchema: {
+		graphId: graphId.describe("The diagram's graphId, as get_diagram returns it."),
+		summary: array(object({
+			text: string().min(1).max(BRIEFING_LIMITS.statementChars).describe("One plain sentence, about what the system does."),
+			nodeIds: nodeIds.max(BRIEFING_LIMITS.statementNodes)
+		})).max(BRIEFING_LIMITS.statements).describe("The summary, one sentence per entry, in reading order."),
+		groups: array(object({
+			name: string().min(1).max(BRIEFING_LIMITS.groupNameChars).describe("What the group does for the system, such as `Diagram parsing`."),
+			nodeIds
+		})).max(BRIEFING_LIMITS.groups).describe("Names for sets of resources, each resource in one group at most. They are drawn inside the stacks of a diagram large enough to open as an overview; resources you leave out keep ArcSync's own grouping.")
+	},
+	readOnly: false,
+	async run({ api, appUrl }, { graphId: id, summary, groups }) {
+		const { status } = await api.put(`/graphs/${enc(id)}/briefing`, {
+			summary,
+			groups
+		});
+		return `${status === "removed" ? "Removed the summary and group names." : "Stored the summary and group names."} Canvas: ${canvasUrl(appUrl, id)}`;
 	}
 });
 var describeResourceTool = defineTool({
@@ -309,6 +340,7 @@ var TOOLS = [
 				next: done ? "Call get_diagram, list_versions or get_delta with this graphId." : status === "failed" || status === "cancelled" ? void 0 : "Still running; poll again in a few seconds."
 			}));
 		}
-	})
+	}),
+	describeDiagram
 ];
 export { TOOLS, defineTool, graphIdSchema };

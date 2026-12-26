@@ -10,10 +10,10 @@ var CATEGORY_COLORS = {
 		darkBorder: "#fb923c"
 	},
 	compute: {
-		bg: "#dbeafe",
-		border: "#2563eb",
-		darkBg: "#1e3a5f",
-		darkBorder: "#60a5fa"
+		bg: "#e0f2fe",
+		border: "#0284c7",
+		darkBg: "#0c4a6e",
+		darkBorder: "#38bdf8"
 	},
 	storage: {
 		bg: "#dcfce7",
@@ -28,22 +28,22 @@ var CATEGORY_COLORS = {
 		darkBorder: "#c084fc"
 	},
 	messaging: {
-		bg: "#fef3c7",
-		border: "#d97706",
-		darkBg: "#78350f",
-		darkBorder: "#fbbf24"
+		bg: "#fef9c3",
+		border: "#ca8a04",
+		darkBg: "#5c4a06",
+		darkBorder: "#facc15"
 	},
 	events: {
 		bg: "#fce7f3",
 		border: "#db2777",
 		darkBg: "#831843",
-		darkBorder: "#f472b6"
+		darkBorder: "#ec4899"
 	},
 	infra: {
-		bg: "#f8fafc",
-		border: "#94a3b8",
-		darkBg: "#1e293b",
-		darkBorder: "#64748b"
+		bg: "#fafaf9",
+		border: "#a8a29e",
+		darkBg: "#292524",
+		darkBorder: "#a8a29e"
 	}
 };
 CATEGORY_COLORS.networking, CATEGORY_COLORS.security;

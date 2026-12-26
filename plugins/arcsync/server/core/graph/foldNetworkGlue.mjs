@@ -7,42 +7,28 @@ import { EdgeType, ResourceType } from "./types.mjs";
 /**
 * Folds a networking "join" resource into the node that owns it.
 *
-* A VPC template built by hand or by CDK emits roughly nine of these per
-* NAT-instance VPC — `SubnetRouteTableAssociation`, `Route`,
-* `VPCGatewayAttachment`, `InstanceProfile`. None of them is a thing anyone
-* deploys FOR itself: each exists to state a relationship between two resources
-* that are already on the diagram. Drawn as nodes they cost a card plus two
-* edges to say what one labelled edge says, and they push the resources that
-* matter apart to make room.
+* A hand-written or CDK VPC template has about nine of these per VPC, and each only states
+* a relationship between two resources already on the diagram. The pass removes the join
+* and draws that relationship:
 *
-* So the pass removes the join and draws the relationship it encoded:
+* a subnet's route-table association becomes a `Subnet -> RouteTable` edge, `routes via`;
 *
-* - a subnet's route-table association becomes a `Subnet -> RouteTable` edge
-*   verbed `routes via`;
-* - a route becomes a `ROUTE` rail on its table plus a `RouteTable -> target`
-*   edge verbed `routes 0.0.0.0/0`;
-* - a gateway attachment becomes a `VPC -> gateway` edge verbed `attaches`;
-* - an instance profile becomes a `PROFILE` rail on its instance.
+* a route becomes a `ROUTE` rail on its table plus a `RouteTable -> target` edge, `routes
+* 0.0.0.0/0`;
 *
-* Display-time only, exactly like `foldFallbackNodes` and `collapseRouteTables`:
-* it never writes the canonical stored graph, and the marker it leaves on an
-* edge (`viaFold`) is unpersisted.
+* a gateway attachment becomes a `VPC -> gateway` edge, `attaches`;
 *
-* WHAT IT KEYS ON, and why that is not `attributes`. `foldFallbackNodes` reads
-* the parent's attribute bag because a dead-letter queue is named INSIDE a
-* `redrive_policy` blob that no parser turns into an edge. A join resource is
-* the opposite shape: its whole content is references (`RouteTableId`,
-* `SubnetId`, `VpcId`, `GatewayId`), and every parser already turns each of
-* those into a real reference EDGE. Reading the edges therefore covers strictly
-* more graphs than reading attributes would — the two plan formats that resolve
-* a reference to an ARN before `attributes` is built, and any graph whose
-* attribute bags were stripped (every `__layout_qa__` fixture, an anonymised
-* export) included. `attributes` is still read, for the CIDR and the lines a
-* rail expands to, but never to decide the fold.
+* an instance profile becomes a `PROFILE` rail on its instance.
 *
-* Which end of the join is the PARENT is decided by resource type — an
-* association is adjacent to exactly one route table and one subnet — so the
-* pass never has to guess from attribute key order.
+* Display-time only: it never writes the stored graph, and the `viaFold` marker it leaves
+* on an edge is not persisted.
+*
+* It keys on reference edges, not `attributes`. A join's whole content is references, which
+* every parser already turns into edges, so this also covers plan formats and graphs whose
+* attributes were stripped. `attributes` supplies only the CIDR and the lines a rail
+* expands to.
+*
+* The parent is decided by resource type, never by attribute order.
 */
 /** Route target properties, in the precedence order a route resolves them.
 * Normalized, so the CloudFormation (`GatewayId`), Terraform (`gateway_id`) and
@@ -72,19 +58,12 @@ var GLUE_KIND_BY_TYPE = {
 	[ResourceType.IAM_INSTANCE_PROFILE]: "instanceProfile"
 };
 /**
-* The same four joins, keyed off the RAW provider type string.
+* The same joins keyed on the raw provider type string. Graphs stored before these types
+* were classified carry `ResourceType.UNKNOWN`, so this makes the fold work on them without
+* a re-parse.
 *
-* Every one of these mapped to `ResourceType.UNKNOWN` until this change, and
-* `type` is what a stored graph persists — so on the tens of thousands of
-* graphs already in the table, and on every `__layout_qa__` fixture, the enum
-* above matches nothing. Reading the raw string as well is what makes the fold
-* fire on those retroactively instead of waiting for a re-parse, which is the
-* same trade `foldFallbackNodes` makes when it prefers an attribute walk over
-* its own parse-time `viaProperty` tag, and the same reason `displayFilter`
-* keys plumbing off `resourceType` rather than off the enum.
-*
-* Consulted only when `type` is `UNKNOWN`: a re-parsed graph is classified, and
-* a node the classifier gave a real type to must be trusted over a string match.
+* Consulted only when `type` is `UNKNOWN`: a node the classifier gave a real type must be
+* trusted over a string match.
 */
 var GLUE_KIND_BY_RESOURCE_TYPE = {
 	"AWS::EC2::SubnetRouteTableAssociation": "routeTableAssociation",
@@ -136,13 +115,8 @@ function isNetworkAcl(node) {
 /**
 * Which join `node` is, or `undefined` when it is not one.
 *
-* BOTH lookups are own-property guarded, including the one keyed on the enum.
-* `type` is a plain string on a rehydrated graph — it is cast, never validated
-* — so a stored node typed `constructor` or `toString` reads a prototype member
-* back, which is truthy and would be treated as a join whose parent type is
-* `undefined`, matching any type-less neighbour. Same class as the
-* prototype-pollution write closed in #1111, and why both go through
-* `lookupByType`.
+* Both lookups are own-property guarded: `type` is an unvalidated string on a stored graph,
+* so a node typed `constructor` would read a prototype member back (#1111).
 */
 function glueKindOf(node) {
 	const byType = lookupByType(GLUE_KIND_BY_TYPE, node.type);
@@ -177,13 +151,9 @@ function attributeUnder(attributes, wanted) {
 	}
 }
 /**
-* An attribute value rendered for a rail line.
-*
-* A reference arrives as `{ Ref: "PublicRouteTable" }` (CloudFormation),
-* `${aws_internet_gateway.igw.id}` (Terraform) or an unknown-output sentinel (a
-* plan). Printing the raw JSON of any of those is worse than printing nothing,
-* so a non-scalar is reported through `fallbackName` — the resolved node's own
-* name, which the edge already established — and dropped when there is none.
+* An attribute value rendered for a rail line. A reference (`{ Ref: … }`, `${…}`, an
+* unknown-output sentinel) is reported through `fallbackName`, the resolved node's own
+* name, and dropped when there is none.
 */
 function railValue(value, fallbackName) {
 	if (typeof value === "string") return value.startsWith("${") ? fallbackName : value;
@@ -208,32 +178,19 @@ function shownAttribute(attributes, keys, fallbackName) {
 function portRange(from, to) {
 	return !to || to === from ? from : `${from}-${to}`;
 }
-/** Key for one ORDERED endpoint pair.
-*
-* Node ids come from IaC logical ids and resource addresses, which can contain
-* almost anything, so the separator is a character that cannot appear in one.
-* Built with `String.fromCharCode` rather than typed as a literal for the
-* reason `foldFallbackNodes`' `PATH_SEP` is: a raw NUL byte in a source file
-* survives every editor and review tool that renders it as nothing, and this
-* module shipped three of them before a test that split on the separator
-* noticed. */
+/**
+* Key for one ordered endpoint pair. Node ids can contain almost anything, so the separator
+* is NUL, built with `String.fromCharCode` because a raw NUL byte in source is invisible in
+* editors and reviews.
+*/
 var PAIR_SEP = String.fromCharCode(0);
 function orderedPairKey(source, target) {
 	return `${source}${PAIR_SEP}${target}`;
 }
 /**
-* Destinations a merged label spells out before it starts counting.
-*
-* A dual-stack table is the common case at 2, and 3 covers one sending a couple
-* of named prefixes through a single NAT. Past that the label stops being a
-* label: a transit-gateway table with twenty CIDRs to one attachment would
-* compose a caption longer than the diagram is wide, and an unreadable caption
-* on the edge this pass exists to make readable is worse than the parallel
-* lines it replaced.
-*
-* The overflow reads `+N more`, the idiom the card footer already uses for its
-* property overflow, and every destination is still spelled out in full on the
-* table's own `ROUTE` rails.
+* Destinations a merged label spells out before it starts counting. A dual-stack table
+* needs 2. Past 3 the caption can be wider than the diagram, so the rest read `+N more`,
+* and the table's `ROUTE` rails still list every one.
 */
 var MERGED_DETAIL_LIMIT = 3;
 /** One merged pair's drawn caption. */
@@ -653,12 +610,10 @@ var NACL_PROTOCOLS = {
 	"58": "icmpv6"
 };
 /**
-* One NACL entry as a rail reading `#105 allow tcp 443 → 0.0.0.0/0`: the SG
-* rule's `traffic arrow peer` row, led by the rule number and action that make
-* a NACL ordered and stateless. `order` sorts ingress before egress and each by
-* rule number; an unnumbered entry goes last, where AWS keeps its `*` rule.
-* Reads a CloudFormation/aws-native entry, a Terraform or Pulumi rule resource,
-* and an inline `ingress`/`egress` block alike.
+* One NACL entry as a rail reading `#105 allow tcp 443 → 0.0.0.0/0`. `order` sorts ingress
+* before egress and each by rule number; an unnumbered entry goes last, where AWS keeps its
+* `*` rule. Reads a CloudFormation entry, a Terraform or Pulumi rule resource, and an
+* inline `ingress`/`egress` block.
 */
 function naclEntryRail(entry, attributes, egress, peerName) {
 	const number = shownAttribute(attributes, ["rulenumber", "ruleno"]);
